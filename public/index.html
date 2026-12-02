@@ -425,11 +425,11 @@
             .map((a) => img(a, "sm"))
             .join("")}</div></div>`,
         create: () =>
-          `<div class="card"><h2>Create Room</h2>Username<input id="nm" maxlength=16>Choose character${avSel()}<br>Max players (3-12)<input id="mx" type=number min=3 max=12 value=8>Imposters<input id="im" type=number min=1 max=3 value=1>Common chat time (seconds)<input id="ds" type=number min=15 max=300 value=60>Category<select id="ct">${CATS.map((c) => `<option>${c}</option>`).join("")}</select>Difficulty<select id="df"><option>Easy</option><option>Medium</option><option>Hard</option></select>Custom words (optional, comma separated)<input id="cw"><button onclick="em('create_room',{name:V('nm'),avatar:av,max:V('mx'),imps:V('im'),discSec:V('ds'),cat:V('ct'),diff:V('df'),custom:V('cw')})">Create</button> <button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
+          `<div class="card"><h2>Create Room</h2>Username<input id="nm" maxlength=16>Choose character${avSel()}<br>Max players (3-12)<input id="mx" type=number min=3 max=12 value=8>Imposters<input id="im" type=number min=1 max=3 value=1>Clues per player (1-5)<input id="cp" type=number min=1 max=5 value=3>Common chat time (seconds)<input id="ds" type=number min=15 max=300 value=60>Category<select id="ct">${CATS.map((c) => `<option>${c}</option>`).join("")}</select>Difficulty<select id="df"><option>Easy</option><option>Medium</option><option>Hard</option></select>Custom words (optional, comma separated)<input id="cw"><button onclick="em('create_room',{name:V('nm'),avatar:av,max:V('mx'),imps:V('im'),cluesPerPlayer:V('cp'),discSec:V('ds'),cat:V('ct'),diff:V('df'),custom:V('cw')})">Create</button> <button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
         join: () =>
           `<div class="card"><h2>Join Room</h2>Room code<input id="rc" maxlength=6 value="${esc(pre)}" style="text-transform:uppercase">Username<input id="nm" maxlength=16>Choose character${avSel()}<br><button onclick="em('join_room',{code:V('rc'),name:V('nm'),avatar:av})">Join</button> <button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
         how: () =>
-          `<div class="card"><h2>How to Play</h2><p>Everyone gets the same secret word — except the Imposter. Take turns giving one clue without saying the word. Discuss in common chat, then vote. If the Imposter is caught, they get one chance to guess the word. Otherwise the Imposter wins.</p><button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
+          `<div class="card"><h2>How to Play</h2><p>Everyone gets the same secret word — except the Imposter. Take turns giving clues without saying the word. Discuss in common chat, then vote. If the Imposter is caught, they get one chance to guess the word. Otherwise the Imposter wins.</p><button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
       };
 
       const chatBox = (ch) => `<div class="card">
@@ -512,19 +512,25 @@
 
         if (ph == "lobby") {
           const disc = (S.settings && S.settings.discSec) || 60;
-          return `<div class="card"><h2>Lobby</h2><div class="row"><b class="big" style="font-size:30px">${S.code}</b><button class="g" onclick="cp('${S.code}')">Copy Code</button><button class="g" onclick="cp('${link()}')">Copy Link</button><a href="https://wa.me/?text=${encodeURIComponent("Join my Imposter game: " + link())}" target=_blank><button>WhatsApp</button></a></div><small>${esc(S.settings.cat)} · ${esc(S.settings.diff)} · ${S.settings.imps} imposter(s) · max ${S.settings.max} · common chat ${disc}s</small></div><div class="grid">${S.players.map((p) => `<div class="pc">${img(p.avatar)}<br><b>${esc(p.name)}</b> ${p.id == S.host ? "👑" : ""}<br><small>${p.online ? "🟢" : "⚪ offline"} ${p.ready ? "✅ Ready" : "⏳"}</small>${h && p.id != S.me ? `<br><button class="g" onclick="em('kick_player',{id:'${p.id}'})">Remove</button>` : ""}</div>`).join("")}</div><div class="row" style="margin:12px 0">${h ? `<button onclick="em('start_game')">Start Game</button>` : `<button onclick="em('player_ready')">${me.ready ? "Not Ready" : "Ready"}</button>`}<button class="g" onclick="home()">Leave</button></div>${chatBox("lobby")}`;
+          const cluesPer =
+            (S.settings && S.settings.cluesPerPlayer) || S.cluesPerPlayer || 1;
+          return `<div class="card"><h2>Lobby</h2><div class="row"><b class="big" style="font-size:30px">${S.code}</b><button class="g" onclick="cp('${S.code}')">Copy Code</button><button class="g" onclick="cp('${link()}')">Copy Link</button><a href="https://wa.me/?text=${encodeURIComponent("Join my Imposter game: " + link())}" target=_blank><button>WhatsApp</button></a></div><small>${esc(S.settings.cat)} · ${esc(S.settings.diff)} · ${S.settings.imps} imposter(s) · max ${S.settings.max} · ${cluesPer} clue(s)/player · common chat ${disc}s</small></div><div class="grid">${S.players.map((p) => `<div class="pc">${img(p.avatar)}<br><b>${esc(p.name)}</b> ${p.id == S.host ? "👑" : ""}<br><small>${p.online ? "🟢" : "⚪ offline"} ${p.ready ? "✅ Ready" : "⏳"}</small>${h && p.id != S.me ? `<br><button class="g" onclick="em('kick_player',{id:'${p.id}'})">Remove</button>` : ""}</div>`).join("")}</div><div class="row" style="margin:12px 0">${h ? `<button onclick="em('start_game')">Start Game</button>` : `<button onclick="em('player_ready')">${me.ready ? "Not Ready" : "Ready"}</button>`}<button class="g" onclick="home()">Leave</button></div>${chatBox("lobby")}`;
         }
 
         if (ph == "clues") {
           const firstPlayer =
             S.order && S.order.length ? P(S.order[0]).name : "?";
+          const cluesPer =
+            (S.settings && S.settings.cluesPerPlayer) || S.cluesPerPlayer || 1;
+          const roundNum = S.clueRound || 1;
+          const myClues = S.clues.filter((c) => c.id == S.me).length;
           return (
             hd +
             `<div class="card">
-          <h3>Clue Order — ${esc(P(S.turn).name)}'s turn</h3>
-          <small>First to give clue: <b>${esc(firstPlayer)}</b></small>
+          <h3>Clue Order — ${esc(P(S.turn).name)}'s turn (Clue ${roundNum} of ${cluesPer})</h3>
+          <small>First to give clue: <b>${esc(firstPlayer)}</b> · Your clues: <b>${myClues}/${cluesPer}</b></small>
           ${clueOrderBar()}
-          ${S.clues.map((c) => `<div class="m">${img(P(c.id).avatar, "sm")}<span><b>${esc(P(c.id).name)}:</b> ${esc(c.text)}</span></div>`).join("")}
+          ${S.clues.map((c) => `<div class="m">${img(P(c.id).avatar, "sm")}<span><b>${esc(P(c.id).name)}${c.round ? " (R" + c.round + ")" : ""}:</b> ${esc(c.text)}</span></div>`).join("")}
           ${
             S.turn == S.me
               ? `<div class="row"><input id="cl" style="flex:1" maxlength=60 placeholder="Your clue…" onkeydown="if(event.key=='Enter'){event.preventDefault();clue()}"><button type="button" onclick="clue()">Submit</button></div>`
@@ -535,7 +541,7 @@
           );
         }
 
-        const clues = `<div class="card"><b>Clues Given</b>${S.clues.map((c) => `<div class="m">${img(P(c.id).avatar, "sm")}<span><b>${esc(P(c.id).name)}:</b> ${esc(c.text)}</span></div>`).join("")}</div>`;
+        const clues = `<div class="card"><b>Clues Given</b>${S.clues.map((c) => `<div class="m">${img(P(c.id).avatar, "sm")}<span><b>${esc(P(c.id).name)}${c.round ? " (R" + c.round + ")" : ""}:</b> ${esc(c.text)}</span></div>`).join("")}</div>`;
 
         if (ph == "discussion") {
           const secs = (S.settings && S.settings.discSec) || 60;

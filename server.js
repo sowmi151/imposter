@@ -58,6 +58,7 @@ function view(r, p) {
   const orderedPlayers = getOrderedPlayers(r);
   const currentTurnId = r.order[r.turn] || null;
   const currentTurnPlayer = currentTurnId ? r.players.get(currentTurnId) : null;
+  const cluesPerPlayer = (r.s && r.s.cluesPerPlayer) || 1;
 
   return {
     code: r.code,
@@ -65,6 +66,8 @@ function view(r, p) {
     host: r.host,
     phase: r.phase,
     settings: r.s,
+    cluesPerPlayer,
+    clueRound: r.clueRound || 1,
     players: [...r.players.values()].map(q => ({
       id: q.id,
       name: q.name,
@@ -117,6 +120,7 @@ function startGame(r) {
   const n = Math.max(1, Math.min(r.s.imps, Math.floor((ids.length - 1) / 2)));
   r.imps = ids.sort(() => Math.random() - 0.5).slice(0, n);
   r.order = [...ids].sort(() => Math.random() - 0.5);
+  r.clueRound = 1;
   r.turn = -1;
   advanceToNextOnlineTurn(r);
   r.clues = [];
@@ -135,6 +139,18 @@ function startGame(r) {
 function next(r) {
   advanceToNextOnlineTurn(r);
   if (r.turn >= r.order.length) {
+    const targetRounds = (r.s && r.s.cluesPerPlayer) || 1;
+    const currentRound = r.clueRound || 1;
+    if (currentRound < targetRounds) {
+      r.clueRound = currentRound + 1;
+      r.turn = -1;
+      advanceToNextOnlineTurn(r);
+      if (r.turn < r.order.length) {
+        timer(r, 30000, () => next(r));
+        push(r);
+        return;
+      }
+    }
     r.phase = 'discussion';
     const commonChatMs = (r.s.discSec || 60) * 1000;
     timer(r, commonChatMs, () => vote(r));
@@ -215,6 +231,7 @@ io.on('connection', s => {
     if (!name) return a({ err: 'Enter a username' });
     const id = crypto.randomUUID();
     const discSec = Math.min(300, Math.max(15, Number(d.discSec) || 60));
+    const cluesPerPlayer = Math.min(5, Math.max(1, Number(d.cluesPerPlayer) || 3));
     const r = (rooms[c] = {
       code: c,
       host: id,
@@ -224,13 +241,15 @@ io.on('connection', s => {
         cat: d.cat,
         diff: d.diff,
         custom: clean(d.custom),
-        discSec
+        discSec,
+        cluesPerPlayer
       },
       players: new Map(),
       phase: 'lobby',
       order: [],
       imps: [],
       clues: [],
+      clueRound: 1,
       votes: {},
       chat: [],
       turn: 0
@@ -342,7 +361,7 @@ io.on('connection', s => {
     if (!r.imps.includes(p.id) && r.word && t.toLowerCase().includes(r.word.toLowerCase())) {
       return a({ err: "Don't reveal the secret word!" });
     }
-    r.clues.push({ id: p.id, name: p.name, avatar: p.avatar, text: t });
+    r.clues.push({ id: p.id, name: p.name, avatar: p.avatar, text: t, round: r.clueRound || 1 });
     clearTimeout(r.t);
     next(r);
     a({ ok: true });
