@@ -62,10 +62,14 @@
         padding: 11px 20px;
         font: 600 15px Poppins;
         cursor: pointer;
-        transition: 0.15s;
+        transition: transform 0.16s ease, opacity 0.16s ease, background-color 0.16s ease;
+        will-change: transform;
       }
       button:hover:not(:disabled) {
         transform: translateY(-2px);
+      }
+      button:active:not(:disabled) {
+        transform: translateY(0);
       }
       button:disabled {
         opacity: 0.45;
@@ -93,14 +97,17 @@
         object-fit: cover;
         border-radius: 16px;
         background: var(--l);
+        transition: transform 0.18s ease;
       }
       .sm {
         width: 34px;
         height: 34px;
         border-radius: 10px;
+        flex-shrink: 0;
       }
       .sel {
         outline: 4px solid var(--p);
+        transform: scale(1.04);
       }
       .grid {
         display: grid;
@@ -113,6 +120,7 @@
         border-radius: 16px;
         background: var(--c);
         border: 2px solid var(--l);
+        transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
       }
       .pc.on {
         border-color: var(--p);
@@ -131,24 +139,65 @@
         font-size: 40px;
         font-weight: 700;
       }
+      .chat-shell {
+        overflow: hidden;
+      }
       .msgs {
-        max-height: 240px;
-        overflow: auto;
+        height: 240px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        overflow-anchor: none;
+        scroll-behavior: auto;
+        padding-right: 4px;
+        contain: layout style;
       }
       .m {
         display: flex;
         gap: 8px;
         margin: 6px 0;
+        align-items: flex-start;
+      }
+      .m-anim {
+        animation: msgIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+        will-change: transform, opacity;
+      }
+      @keyframes msgIn {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 8px, 0);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
       }
       .m span {
         background: var(--l);
         padding: 7px 12px;
         border-radius: 14px;
+        word-break: break-word;
+      }
+      .ty-row {
+        min-height: 20px;
+        display: flex;
+        align-items: center;
+        margin: 4px 0 6px;
       }
       .role {
         border-radius: 24px;
         padding: 28px;
         text-align: center;
+        animation: cardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      @keyframes cardIn {
+        from {
+          opacity: 0;
+          transform: translate3d(0, 12px, 0) scale(0.98);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
+        }
       }
       .n {
         background: linear-gradient(#e4d9ff, #fff);
@@ -166,6 +215,7 @@
         top: -10px;
         width: 8px;
         height: 14px;
+        pointer-events: none;
         animation: f 3s linear forwards;
       }
       @keyframes f {
@@ -174,7 +224,7 @@
         }
       }
       .mas {
-        animation: b 2s ease-in-out infinite;
+        animation: b 2.4s ease-in-out infinite;
       }
       @keyframes b {
         50% {
@@ -197,10 +247,12 @@
         border-radius: 12px;
         background: var(--l);
         font-size: 13px;
+        transition: transform 0.18s ease, outline-color 0.18s ease;
       }
       .order-pill.active {
         outline: 3px solid var(--p);
         font-weight: 700;
+        transform: translateY(-1px);
       }
       .order-pill.off {
         opacity: 0.5;
@@ -253,17 +305,28 @@
     <script>
       const $ = (s) => document.querySelector(s);
       const AV = "detective astronaut fox panda frog cat mystery".split(" ");
-      const CATS =
-        "Animals Food Movies Sports Places Technology Celebrities|Everyday Objects|Random"
-          .replace(/ (?=[A-Z])/g, "|")
-          .split("|");
+      const CATS = [
+        "Animals",
+        "Food",
+        "Movies",
+        "Sports",
+        "Places",
+        "Technology",
+        "Celebrities",
+        "Everyday",
+        "Objects",
+        "Random",
+      ];
 
       let S = null,
         scr = "home",
         av = "mystery",
         muted = false,
         seen = false,
-        typ = "";
+        typ = "",
+        tyTimer = null,
+        lastChatLen = 0,
+        lastRenderKey = "";
       let pre = new URLSearchParams(location.search).get("room") || "";
       if (pre) scr = "join";
 
@@ -298,6 +361,17 @@
         alert(m);
       };
 
+      function scrollMsgs(force = false) {
+        const m = $(".msgs");
+        if (!m) return;
+        const nearBottom = m.scrollHeight - m.scrollTop - m.clientHeight < 90;
+        if (force || nearBottom) {
+          requestAnimationFrame(() => {
+            m.scrollTop = m.scrollHeight;
+          });
+        }
+      }
+
       function em(ev, d, cb) {
         sock.emit(ev, d || {}, (r) => {
           if (!r) {
@@ -327,13 +401,17 @@
       });
 
       sock.on("room_updated", (v) => {
-        if (S && S.phase !== v.phase) {
+        const prevPhase = S && S.phase;
+        const prevLen = S && Array.isArray(S.chat) ? S.chat.length : 0;
+        if (prevPhase && prevPhase !== v.phase) {
           beep(520);
           if (v.phase === "clues") seen = false;
           if (v.phase === "results") confetti();
         }
         S = v;
-        render();
+        const nextLen = Array.isArray(v.chat) ? v.chat.length : 0;
+        const hadNewChat = nextLen > prevLen;
+        render({ animateNewChat: hadNewChat, forceScroll: hadNewChat });
       });
 
       sock.on("kicked", () => {
@@ -342,16 +420,20 @@
         scr = "home";
         hist = ["home"];
         hIdx = 0;
-        render();
+        render({ forceScroll: true });
         alert("You were removed by the host");
       });
 
       sock.on("typing", (n) => {
+        if (!S || !n) return;
         typ = n;
-        if ($("#ty")) $("#ty").textContent = n + " is typing…";
-        setTimeout(() => {
+        const tyEl = $("#ty");
+        if (tyEl) tyEl.textContent = n + " is typing…";
+        clearTimeout(tyTimer);
+        tyTimer = setTimeout(() => {
           typ = "";
-          if ($("#ty")) $("#ty").textContent = "";
+          const el = $("#ty");
+          if (el) el.textContent = "";
         }, 1500);
       });
 
@@ -378,7 +460,7 @@
           hIdx = hist.length - 1;
         }
         scr = s;
-        render();
+        render({ forceScroll: true });
       };
 
       const stepNav = (delta) => {
@@ -387,20 +469,33 @@
         if (nextIdx >= 0 && nextIdx < hist.length) {
           hIdx = nextIdx;
           scr = hist[hIdx];
-          render();
+          render({ forceScroll: true });
         }
       };
 
-      function render() {
+      function render(opts = {}) {
+        const { animateNewChat = false, forceScroll = false } = opts;
         const a = document.activeElement;
         const id = a && a.id;
         const v = a && a.value;
         const selStart =
           a && typeof a.selectionStart === "number" ? a.selectionStart : null;
-        $("#app").innerHTML = S ? game() : scrs[scr]();
+
+        const nextHtml = S ? game(animateNewChat) : scrs[scr]();
+        const renderKey =
+          (S ? `${S.code}:${S.phase}:${S.turn}:${S.clueRound}:${S.myVote || ""}:${seen}` : `scr:${scr}`) +
+          `:${S && S.chat ? S.chat.length : 0}`;
+
+        if (nextHtml !== lastRenderKey) {
+          $("#app").innerHTML = nextHtml;
+          lastRenderKey = nextHtml;
+        }
+        void renderKey;
+
         updateNavButtons();
+
         const e = id && document.getElementById(id);
-        if (e) {
+        if (e && document.activeElement !== e) {
           if (v != null && e.value !== v) e.value = v;
           e.focus();
           if (selStart != null && typeof e.setSelectionRange === "function") {
@@ -409,8 +504,9 @@
             } catch {}
           }
         }
-        const m = $(".msgs");
-        if (m) m.scrollTop = 1e9;
+        if (forceScroll) {
+          scrollMsgs(true);
+        }
       }
 
       const avSel = () =>
@@ -432,27 +528,35 @@
           `<div class="card"><h2>How to Play</h2><p>Everyone gets the same secret word — except the Imposter. Take turns giving clues without saying the word. Discuss in common chat, then vote. If the Imposter is caught, they get one chance to guess the word. Otherwise the Imposter wins.</p><button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
       };
 
-      const chatBox = (ch) => `<div class="card">
-      <div class="msgs">${S.chat
-        .filter((m) => m.ch == ch)
+      const chatBox = (ch, animateNew = false) => {
+        const list = S.chat.filter((m) => m.ch == ch);
+        const startAnimIdx = animateNew ? Math.max(0, list.length - 1) : list.length;
+        lastChatLen = list.length;
+        void lastChatLen;
+        return `<div class="card chat-shell">
+      <div class="msgs">${list
         .map(
-          (m) =>
-            `<div class="m">${img(m.avatar, "sm")}<span><b>${esc(m.name)}</b> <small>${new Date(m.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small><br>${esc(m.text)}</span></div>`,
+          (m, idx) =>
+            `<div class="m ${idx >= startAnimIdx ? "m-anim" : ""}">${img(m.avatar, "sm")}<span><b>${esc(m.name)}</b> <small>${new Date(m.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small><br>${esc(m.text)}</span></div>`,
         )
         .join("")}</div>
-      <small id="ty">${typ ? esc(typ) + " is typing…" : ""}</small>
+      <div class="ty-row"><small id="ty">${typ ? esc(typ) + " is typing…" : ""}</small></div>
       <div class="row">
         <input id="ci" style="flex:1;margin:0" placeholder="Message…" oninput="em('typing')" onkeydown="if(event.key=='Enter'){event.preventDefault();sendC()}">
         <button type="button" onclick="sendC()">Send</button>
       </div>
     </div>`;
+      };
 
       const sendC = () => {
         const inp = $("#ci");
         const t = (inp?.value || "").trim();
         if (!t) return;
         em("send_chat_message", { text: t }, (r) => {
-          if (r && r.ok && $("#ci")) $("#ci").value = "";
+          if (r && r.ok && $("#ci")) {
+            $("#ci").value = "";
+            scrollMsgs(true);
+          }
         });
       };
 
@@ -476,7 +580,7 @@
             ]
               .filter(Boolean)
               .join(" ");
-            return `<span class="${cls}">#${item.position} ${img(pl.avatar, "sm")} <span>${esc(pl.name)}${item.isCurrent ? " (Turn)" : ""}</span></span>`;
+            return `<span class="${cls}">#${item.position}${img(pl.avatar, "sm")} <span>${esc(pl.name)}${item.isCurrent ? " (Turn)" : ""}</span></span>`;
           })
           .join("")}</div>`;
       };
@@ -484,14 +588,14 @@
       const link = () => location.origin + "/?room=" + S.code;
       const cp = (t) => navigator.clipboard.writeText(t);
 
-      function game() {
+      function game(animateNewChat = false) {
         const me = P(S.me),
           h = S.host == S.me,
           ph = S.phase;
         if (ph == "clues" && !seen) {
           return S.role == "imposter"
-            ? `<div class="role i"><img width=200 src="/assets/roles/imposter.png"><h1>YOU ARE THE IMPOSTER!</h1><p>You don't know the secret word. Blend in!</p><button onclick="seen=true;render()">Continue</button></div>`
-            : `<div class="role n"><img width=200 src="/assets/roles/normal-player.png"><h2>YOU ARE A NORMAL PLAYER</h2><p>YOUR SECRET WORD IS:</p><div class="big" style="color:#8055D9">${esc(S.word)}</div><button onclick="seen=true;render()">Continue</button></div>`;
+            ? `<div class="role i"><img width=200 src="/assets/roles/imposter.png"><h1>YOU ARE THE IMPOSTER!</h1><p>You don't know the secret word. Blend in!</p><button onclick="seen=true;render({forceScroll:true})">Continue</button></div>`
+            : `<div class="role n"><img width=200 src="/assets/roles/normal-player.png"><h2>YOU ARE A NORMAL PLAYER</h2><p>YOUR SECRET WORD IS:</p><div class="big" style="color:#8055D9">${esc(S.word)}</div><button onclick="seen=true;render({forceScroll:true})">Continue</button></div>`;
         }
 
         const phaseLabel =
@@ -514,7 +618,7 @@
           const disc = (S.settings && S.settings.discSec) || 60;
           const cluesPer =
             (S.settings && S.settings.cluesPerPlayer) || S.cluesPerPlayer || 1;
-          return `<div class="card"><h2>Lobby</h2><div class="row"><b class="big" style="font-size:30px">${S.code}</b><button class="g" onclick="cp('${S.code}')">Copy Code</button><button class="g" onclick="cp('${link()}')">Copy Link</button><a href="https://wa.me/?text=${encodeURIComponent("Join my Imposter game: " + link())}" target=_blank><button>WhatsApp</button></a></div><small>${esc(S.settings.cat)} · ${esc(S.settings.diff)} · ${S.settings.imps} imposter(s) · max ${S.settings.max} · ${cluesPer} clue(s)/player · common chat ${disc}s</small></div><div class="grid">${S.players.map((p) => `<div class="pc">${img(p.avatar)}<br><b>${esc(p.name)}</b> ${p.id == S.host ? "👑" : ""}<br><small>${p.online ? "🟢" : "⚪ offline"} ${p.ready ? "✅ Ready" : "⏳"}</small>${h && p.id != S.me ? `<br><button class="g" onclick="em('kick_player',{id:'${p.id}'})">Remove</button>` : ""}</div>`).join("")}</div><div class="row" style="margin:12px 0">${h ? `<button onclick="em('start_game')">Start Game</button>` : `<button onclick="em('player_ready')">${me.ready ? "Not Ready" : "Ready"}</button>`}<button class="g" onclick="home()">Leave</button></div>${chatBox("lobby")}`;
+          return `<div class="card"><h2>Lobby</h2><div class="row"><b class="big" style="font-size:30px">${S.code}</b><button class="g" onclick="cp('${S.code}')">Copy Code</button><button class="g" onclick="cp('${link()}')">Copy Link</button><a href="https://wa.me/?text=${encodeURIComponent("Join my Imposter game: " + link())}" target=_blank><button>WhatsApp</button></a></div><small>${esc(S.settings.cat)} · ${esc(S.settings.diff)} · ${S.settings.imps} imposter(s) · max ${S.settings.max} · ${cluesPer} clue(s)/player · common chat ${disc}s</small></div><div class="grid">${S.players.map((p) => `<div class="pc">${img(p.avatar)}<br><b>${esc(p.name)}</b> ${p.id == S.host ? "👑" : ""}<br><small>${p.online ? "🟢" : "⚪ offline"} ${p.ready ? "✅ Ready" : "⏳"}</small>${h && p.id != S.me ? `<br><button class="g" onclick="em('kick_player',{id:'${p.id}'})">Remove</button>` : ""}</div>`).join("")}</div><div class="row" style="margin:12px 0">${h ? `<button onclick="em('start_game')">Start Game</button>` : `<button onclick="em('player_ready')">${me.ready ? "Not Ready" : "Ready"}</button>`}<button class="g" onclick="home()">Leave</button></div>${chatBox("lobby", animateNewChat)}`;
         }
 
         if (ph == "clues") {
@@ -530,14 +634,14 @@
           <h3>Clue Order — ${esc(P(S.turn).name)}'s turn (Clue ${roundNum} of ${cluesPer})</h3>
           <small>First to give clue: <b>${esc(firstPlayer)}</b> · Your clues: <b>${myClues}/${cluesPer}</b></small>
           ${clueOrderBar()}
-          ${S.clues.map((c) => `<div class="m">${img(P(c.id).avatar, "sm")}<span><b>${esc(P(c.id).name)}${c.round ? " (R" + c.round + ")" : ""}:</b> ${esc(c.text)}</span></div>`).join("")}
+          ${S.clues.map((c) => `<div class="m m-anim">${img(P(c.id).avatar, "sm")}<span><b>${esc(P(c.id).name)}${c.round ? " (R" + c.round + ")" : ""}:</b> ${esc(c.text)}</span></div>`).join("")}
           ${
             S.turn == S.me
               ? `<div class="row"><input id="cl" style="flex:1" maxlength=60 placeholder="Your clue…" onkeydown="if(event.key=='Enter'){event.preventDefault();clue()}"><button type="button" onclick="clue()">Submit</button></div>`
               : `<small>Waiting for ${esc(P(S.turn).name)} to give a clue…</small>`
           }
         </div>` +
-            chatBox("game")
+            chatBox("game", animateNewChat)
           );
         }
 
@@ -549,28 +653,30 @@
             hd +
             `<div class="card"><h3>Common Chat (${secs}s)</h3><p style="margin:4px 0 0">Discuss the clues and spot the Imposter before voting starts.</p></div>` +
             clues +
-            chatBox("game")
+            chatBox("game", animateNewChat)
           );
         }
 
         if (ph == "voting") {
+          const hasVoted = Boolean(S.myVote) || (Array.isArray(S.voted) && S.voted.includes(S.me));
+          const onlineCount = S.players.filter((p) => p.online).length;
           return (
             hd +
-            `<div class="card c"><h3>Who do you think is the Imposter?</h3><small>${S.voted.length}/${S.players.filter((p) => p.online).length} voted</small></div><div class="grid">${S.cands.map((i) => `<div class="pc ${S.myVote == i ? "on" : ""}"><img class="av" src="/assets/characters/${esc(P(i).avatar)}.png"><br><b>${esc(P(i).name)}</b><br>${i != S.me && !S.myVote ? `<button onclick="em('submit_vote',{id:'${i}'})">Vote</button>` : ""}</div>`).join("")}</div>` +
-            chatBox("game")
+            `<div class="card c"><h3>Who do you think is the Imposter?</h3><small>${S.voted.length}/${onlineCount} voted${hasVoted ? " · Your vote is locked in" : ""}</small></div><div class="grid">${S.cands.map((i) => `<div class="pc ${S.myVote == i ? "on" : ""}"><img class="av" src="/assets/characters/${esc(P(i).avatar)}.png"><br><b>${esc(P(i).name)}</b><br>${i != S.me && !hasVoted ? `<button type="button" onclick="em('submit_vote',{id:'${i}'})">Vote</button>` : S.myVote == i ? `<small><b>Voted</b></small>` : ""}</div>`).join("")}</div>` +
+            chatBox("game", animateNewChat)
           );
         }
 
         if (ph == "guess") {
           return (
             hd +
-            `<div class="card c"><h2>${esc(P(S.out).name)} was voted out!</h2>${img(P(S.out).avatar)}${S.guessing ? `<p>Last chance — guess the secret word:</p><input id="gw"><button onclick="em('guess_word',{text:V('gw')})">Guess</button>` : "<p>The Imposter is guessing the word…</p>"}</div>`
+            `<div class="card c"><h2>${esc(P(S.out).name)} was voted out!</h2>${img(P(S.out).avatar)}${S.guessing ? `<p>Last chance — guess the secret word:</p><input id="gw"><button type="button" onclick="em('guess_word',{text:V('gw')})">Guess</button>` : "<p>The Imposter is guessing the word…</p>"}</div>`
           );
         }
 
         const r = S.result,
           iw = r.impWin;
-        return `<div class="role i"><h2>THE IMPOSTER WAS...</h2><div class="row" style="justify-content:center">${r.imps.map((i) => `<div>${img(P(i).avatar)}<br><b>${esc(P(i).name)}</b></div>`).join("")}</div><p>The word was: <b>${esc(r.word)}</b>${r.guess ? ` · guess: ${esc(r.guess)}` : ""}</p><p>${S.players.map((p) => esc(p.name) + ": " + (S.tally[p.id] || 0) + " vote(s)").join(" · ")}</p><img width=50 src="/assets/icons/trophy.png"><h3>${iw ? "Imposter Wins!" : "Normal Players Win!"}</h3><p>Scores: ${S.players.map((p) => esc(p.name) + " " + p.score).join(" · ")}</p>${h ? `<button onclick="em('restart_game')">Play Again</button> ` : ""}<button class="g" onclick="home()">Return Home</button></div>`;
+        return `<div class="role i"><h2>THE IMPOSTER WAS...</h2><div class="row" style="justify-content:center">${r.imps.map((i) => `<div>${img(P(i).avatar)}<br><b>${esc(P(i).name)}</b></div>`).join("")}</div><p>The word was: <b>${esc(r.word)}</b>${r.guess ? ` · guess: ${esc(r.guess)}` : ""}</p><p>${S.players.map((p) => esc(p.name) + ": " + (S.tally[p.id] || 0) + " vote(s)").join(" · ")}</p><img width=50 src="/assets/icons/trophy.png"><h3>${iw ? "Imposter Wins!" : "Normal Players Win!"}</h3><p>Scores: ${S.players.map((p) => esc(p.name) + " " + p.score).join(" · ")}</p>${h ? `<button type="button" onclick="em('restart_game')">Play Again</button> ` : ""}<button type="button" class="g" onclick="home()">Return Home</button></div>`;
       }
 
       const clue = () => {
@@ -599,7 +705,7 @@
         }
       }, 300);
 
-      render();
+      render({ forceScroll: true });
     </script>
   </body>
 </html>
