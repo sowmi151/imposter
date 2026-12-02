@@ -64,8 +64,13 @@
         cursor: pointer;
         transition: 0.15s;
       }
-      button:hover {
+      button:hover:not(:disabled) {
         transform: translateY(-2px);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        transform: none;
       }
       button.g {
         background: var(--l);
@@ -205,8 +210,27 @@
   <body>
     <nav>
       <b onclick="home()">imposter</b>
-      <span>
+      <span class="row">
         <button
+          id="btn-back"
+          type="button"
+          class="g"
+          onclick="stepNav(-1)"
+          disabled
+        >
+          ← Back
+        </button>
+        <button
+          id="btn-fwd"
+          type="button"
+          class="g"
+          onclick="stepNav(1)"
+          disabled
+        >
+          Forward →
+        </button>
+        <button
+          type="button"
           class="g"
           onclick="
             muted = !muted;
@@ -215,7 +239,11 @@
         >
           🔊
         </button>
-        <button class="g" onclick="document.body.classList.toggle('dark')">
+        <button
+          type="button"
+          class="g"
+          onclick="document.body.classList.toggle('dark')"
+        >
           🌙
         </button>
       </span>
@@ -238,6 +266,9 @@
         typ = "";
       let pre = new URLSearchParams(location.search).get("room") || "";
       if (pre) scr = "join";
+
+      let hist = [scr],
+        hIdx = 0;
 
       const sock = io();
       const ss = () => JSON.parse(localStorage.sess || "null");
@@ -309,6 +340,8 @@
         localStorage.removeItem("sess");
         S = null;
         scr = "home";
+        hist = ["home"];
+        hIdx = 0;
         render();
         alert("You were removed by the host");
       });
@@ -322,18 +355,40 @@
         }, 1500);
       });
 
+      function updateNavButtons() {
+        const bBack = $("#btn-back");
+        const bFwd = $("#btn-fwd");
+        if (bBack) bBack.disabled = Boolean(S) || hIdx <= 0;
+        if (bFwd) bFwd.disabled = Boolean(S) || hIdx >= hist.length - 1;
+      }
+
       const home = () => {
         if (S) {
           em("leave_room");
           localStorage.removeItem("sess");
           S = null;
         }
-        scr = "home";
-        render();
+        go("home");
       };
+
       const go = (s) => {
+        if (hist[hIdx] !== s) {
+          hist = hist.slice(0, hIdx + 1);
+          hist.push(s);
+          hIdx = hist.length - 1;
+        }
         scr = s;
         render();
+      };
+
+      const stepNav = (delta) => {
+        if (S) return;
+        const nextIdx = hIdx + delta;
+        if (nextIdx >= 0 && nextIdx < hist.length) {
+          hIdx = nextIdx;
+          scr = hist[hIdx];
+          render();
+        }
       };
 
       function render() {
@@ -343,6 +398,7 @@
         const selStart =
           a && typeof a.selectionStart === "number" ? a.selectionStart : null;
         $("#app").innerHTML = S ? game() : scrs[scr]();
+        updateNavButtons();
         const e = id && document.getElementById(id);
         if (e) {
           if (v != null && e.value !== v) e.value = v;
@@ -369,11 +425,11 @@
             .map((a) => img(a, "sm"))
             .join("")}</div></div>`,
         create: () =>
-          `<div class="card"><h2>Create Room</h2>Username<input id="nm" maxlength=16>Choose character${avSel()}<br>Max players (3-12)<input id="mx" type=number min=3 max=12 value=8>Imposters<input id="im" type=number min=1 max=3 value=1>Common chat time (seconds)<input id="ds" type=number min=15 max=300 value=60>Category<select id="ct">${CATS.map((c) => `<option>${c}</option>`).join("")}</select>Difficulty<select id="df"><option>Easy</option><option>Medium</option><option>Hard</option></select>Custom words (optional, comma separated)<input id="cw"><button onclick="em('create_room',{name:V('nm'),avatar:av,max:V('mx'),imps:V('im'),discSec:V('ds'),cat:V('ct'),diff:V('df'),custom:V('cw')})">Create</button> <button class="g" onclick="go('home')">Back</button></div>`,
+          `<div class="card"><h2>Create Room</h2>Username<input id="nm" maxlength=16>Choose character${avSel()}<br>Max players (3-12)<input id="mx" type=number min=3 max=12 value=8>Imposters<input id="im" type=number min=1 max=3 value=1>Common chat time (seconds)<input id="ds" type=number min=15 max=300 value=60>Category<select id="ct">${CATS.map((c) => `<option>${c}</option>`).join("")}</select>Difficulty<select id="df"><option>Easy</option><option>Medium</option><option>Hard</option></select>Custom words (optional, comma separated)<input id="cw"><button onclick="em('create_room',{name:V('nm'),avatar:av,max:V('mx'),imps:V('im'),discSec:V('ds'),cat:V('ct'),diff:V('df'),custom:V('cw')})">Create</button> <button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
         join: () =>
-          `<div class="card"><h2>Join Room</h2>Room code<input id="rc" maxlength=6 value="${esc(pre)}" style="text-transform:uppercase">Username<input id="nm" maxlength=16>Choose character${avSel()}<br><button onclick="em('join_room',{code:V('rc'),name:V('nm'),avatar:av})">Join</button> <button class="g" onclick="go('home')">Back</button></div>`,
+          `<div class="card"><h2>Join Room</h2>Room code<input id="rc" maxlength=6 value="${esc(pre)}" style="text-transform:uppercase">Username<input id="nm" maxlength=16>Choose character${avSel()}<br><button onclick="em('join_room',{code:V('rc'),name:V('nm'),avatar:av})">Join</button> <button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
         how: () =>
-          `<div class="card"><h2>How to Play</h2><p>Everyone gets the same secret word — except the Imposter. Take turns giving one clue without saying the word. Discuss in common chat, then vote. If the Imposter is caught, they get one chance to guess the word. Otherwise the Imposter wins.</p><button onclick="go('home')">Back</button></div>`,
+          `<div class="card"><h2>How to Play</h2><p>Everyone gets the same secret word — except the Imposter. Take turns giving one clue without saying the word. Discuss in common chat, then vote. If the Imposter is caught, they get one chance to guess the word. Otherwise the Imposter wins.</p><button type="button" class="g" onclick="stepNav(-1)">← Back</button> <button type="button" class="g" onclick="stepNav(1)">Forward →</button></div>`,
       };
 
       const chatBox = (ch) => `<div class="card">
