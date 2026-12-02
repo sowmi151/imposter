@@ -6,89 +6,108 @@ const crypto = require('crypto');
 const app = express();
 const srv = http.createServer(app);
 const io = new Server(srv);
+
 app.use(express.static('public'));
 
-const W = {
+const PORT = process.env.PORT || 3000;
+const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const AVATARS = ['detective', 'astronaut', 'fox', 'panda', 'frog', 'cat', 'mystery'];
+const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
+const CHAT_PHASES = ['lobby', 'clues', 'discussion', 'voting', 'results'];
+
+const PHASES = {
+  LOBBY: 'lobby',
+  CLUES: 'clues',
+  DISCUSSION: 'discussion',
+  VOTING: 'voting',
+  GUESS: 'guess',
+  RESULTS: 'results'
+};
+
+const WORD_BANKS = {
   Animals: [
-    'Chameleon', 'Platypus', 'Narwhal', 'Flamingo', 'Sloth', 'Hedgehog', 'Axolotl', 'Capybara', 'Peacock', 'Octopus',
-    'Seahorse', 'Ostrich', 'Armadillo', 'Porcupine', 'Jellyfish', 'Raccoon', 'Walrus', 'Meerkat', 'Pelicans', 'Koala',
-    'Kangaroo', 'Cheetah', 'Hippopotamus', 'Rhinoceros', 'Giraffe', 'Zebra', 'Penguin', 'Toucan', 'Albatross', 'Scorpion',
-    'Tarantula', 'Praying Mantis', 'Firefly', 'Dragonfly', 'Ladybug', 'Caterpillar', 'Pufferfish', 'Swordfish', 'Hammerhead Shark', 'Stingray',
-    'Manatee', 'Beluga Whale', 'Red Panda', 'Lemur', 'Orangutan', 'Baboon', 'Hyena', 'Wolverine', 'Badger', 'Beaver'
+    'Dog', 'Cat', 'Lion', 'Tiger', 'Elephant', 'Monkey', 'Rabbit', 'Horse', 'Cow', 'Goat',
+    'Sheep', 'Pig', 'Duck', 'Hen', 'Eagle', 'Parrot', 'Crow', 'Peacock', 'Penguin', 'Owl',
+    'Snake', 'Crocodile', 'Turtle', 'Frog', 'Fish', 'Shark', 'Whale', 'Dolphin', 'Octopus', 'Crab',
+    'Spider', 'Ant', 'Bee', 'Butterfly', 'Mosquito', 'Bear', 'Deer', 'Fox', 'Wolf', 'Giraffe',
+    'Zebra', 'Camel', 'Kangaroo', 'Panda', 'Gorilla', 'Squirrel', 'Rat', 'Bat', 'Donkey', 'Leopard'
   ],
   Food: [
-    'Croissant', 'Dumpling', 'Tiramisu', 'Guacamole', 'Pretzel', 'Fondue', 'Sushi', 'Lasagna', 'Sourdough', 'Espresso',
-    'Baklava', 'Churros', 'Hummus', 'Bruschetta', 'Poutine', 'Kimchi', 'Falafel', 'Ceviche', 'Macaron', 'Crème Brûlée',
-    'Waffle', 'Pancake', 'Cinnamon Roll', 'Bagel', 'Nachos', 'Quesadilla', 'Burrito', 'Paella', 'Risotto', 'Gnocchi',
-    'Ravioli', 'Ramen', 'Pho', 'Pad Thai', 'Spring Roll', 'Samosa', 'Biryani', 'Naan', 'Kebab', 'Cheesecake',
-    'Brownie', 'Cotton Candy', 'Popcorn', 'Marshmallow', 'Pistachio', 'Artichoke', 'Pomegranate', 'Dragonfruit', 'Durian', 'Avocado'
+    'Pizza', 'Burger', 'Dosa', 'Idli', 'Sambar', 'Rice', 'Biryani', 'Noodles', 'Pasta', 'Sandwich',
+    'Chapati', 'Parotta', 'Poori', 'Pongal', 'Vada', 'Pani Puri', 'Samosa', 'Dhokla', 'Chicken', 'Fish',
+    'Egg', 'Bread', 'Butter', 'Cheese', 'Milk', 'Curd', 'Ice Cream', 'Cake', 'Chocolate', 'Donut',
+    'Biscuit', 'Popcorn', 'French Fries', 'Momos', 'Tacos', 'Salad', 'Soup', 'Apple', 'Banana', 'Mango',
+    'Orange', 'Grapes', 'Watermelon', 'Pineapple', 'Strawberry', 'Coconut', 'Carrot', 'Potato', 'Tomato', 'Corn'
   ],
   Movies: [
-    'Inception', 'Titanic', 'Jurassic Park', 'The Godfather', 'Avatar', 'Gladiator', 'Interstellar', 'The Matrix', 'Toy Story', 'Finding Nemo',
-    'Shrek', 'Frozen', 'The Lion King', 'Jaws', 'Psycho', 'The Shining', 'Ghostbusters', 'Back to the Future', 'Indiana Jones', 'Star Wars',
-    'Harry Potter', 'The Lord of the Rings', 'Pirates of the Caribbean', 'The Dark Knight', 'Spider-Man', 'Iron Man', 'Black Panther', 'Deadpool', 'Joker', 'Oppenheimer',
-    'Barbie', 'La La Land', 'Parasite', 'Spirited Away', 'Pulp Fiction', 'Forrest Gump', 'Fight Club', 'The Truman Show', 'Cast Away', 'Up',
-    'WALL-E', 'Ratatouille', 'Coco', 'Monsters Inc.', 'Mean Girls', 'Clueless', 'Home Alone', 'Elf', 'The Wizard of Oz', 'Casablanca'
+    'Titanic', 'Avatar', 'Frozen', 'Jaws', 'Joker', 'Batman', 'Superman', 'Spider-Man', 'Iron Man', 'Avengers',
+    'Harry Potter', 'Toy Story', 'Finding Nemo', 'Coco', 'Moana', 'Shrek', 'Kung Fu Panda', 'Minions', 'The Lion King', 'Jurassic Park',
+    'Home Alone', 'Barbie', 'Oppenheimer', 'Interstellar', 'Inception', 'Cars', 'Up', 'Ratatouille', 'Zootopia', 'Despicable Me',
+    'Inside Out', 'Doctor Strange', 'Black Panther', 'Thor', 'Deadpool', 'The Conjuring', 'Annabelle', 'IT', 'Scream', 'Insidious',
+    'Kanchana', 'Ghilli', 'Leo', 'Master', 'Vikram', 'Jailer', 'Mersal', '3', 'Enthiran', 'Baahubali'
   ],
   Sports: [
-    'Archery', 'Badminton', 'Fencing', 'Curling', 'Water Polo', 'Decathlon', 'Cricket', 'Rugby', 'Lacrosse', 'Squash',
-    'Table Tennis', 'Gymnastics', 'Figure Skating', 'Speed Skating', 'Bobsled', 'Snowboarding', 'Skiing', 'Surfing', 'Skateboarding', 'Rock Climbing',
-    'Boxing', 'Wrestling', 'Judo', 'Taekwondo', 'Karate', 'Sumo', 'Golf', 'Polo', 'Equestrian', 'Rowing',
-    'Kayaking', 'Sailing', 'Diving', 'Synchronized Swimming', 'Triathlon', 'Marathon', 'Pole Vault', 'High Jump', 'Shot Put', 'Javelin',
-    'Discus', 'Hammer Throw', 'Bowling', 'Darts', 'Billiards', 'Snooker', 'Cycling', 'Motocross', 'Formula 1', 'Parkour'
+    'Cricket', 'Football', 'Basketball', 'Volleyball', 'Tennis', 'Badminton', 'Hockey', 'Baseball', 'Rugby', 'Golf',
+    'Boxing', 'Wrestling', 'Swimming', 'Running', 'Cycling', 'Skating', 'Kabaddi', 'Chess', 'Carrom', 'Table Tennis',
+    'Archery', 'Shooting', 'Karate', 'Judo', 'Taekwondo', 'Gymnastics', 'Surfing', 'Rowing', 'Fencing', 'Weightlifting',
+    'High Jump', 'Long Jump', 'Pole Vault', 'Marathon', 'Formula One', 'Racing', 'Horse Riding', 'Ice Hockey', 'Bowling', 'Snooker',
+    'Squash', 'Handball', 'Dodgeball', 'Skipping', 'Rock Climbing', 'Water Polo', 'Sumo', 'Triathlon', 'Polo', 'Sprinting'
   ],
   Places: [
-    'Lighthouse', 'Laundromat', 'Observatory', 'Greenhouse', 'Aquarium', 'Planetarium', 'Amusement Park', 'Haunted House', 'Treehouse', 'Igloo',
-    'Castle', 'Dungeon', 'Catacombs', 'Pyramid', 'Colosseum', 'Volcano', 'Glacier', 'Oasis', 'Canyon', 'Waterfall',
-    'Archipelago', 'Peninsula', 'Swamp', 'Rainforest', 'Tundra', 'Subway Station', 'Airport Lounge', 'Customs', 'Drive-Thru', 'Rooftop',
-    'Basement', 'Attic', 'Elevator', 'Escalator', 'Waiting Room', 'Detention', "Principal's Office", 'Library', 'Museum', 'Art Gallery',
-    'Opera House', 'Drive-In Theater', 'Bowling Alley', 'Arcade', 'Casino', 'Spa', 'Sauna', 'Campsite', 'Pier', 'Marina'
+    'School', 'College', 'Hospital', 'Airport', 'Railway Station', 'Bus Stand', 'Beach', 'Park', 'Zoo', 'Cinema',
+    'Shopping Mall', 'Supermarket', 'Restaurant', 'Hotel', 'Library', 'Museum', 'Temple', 'Church', 'Mosque', 'Bank',
+    'ATM', 'Police Station', 'Fire Station', 'Post Office', 'Bakery', 'Playground', 'Stadium', 'Gym', 'Swimming Pool', 'Garden',
+    'Farm', 'Forest', 'Mountain', 'Waterfall', 'River', 'Lake', 'Island', 'Desert', 'Cave', 'Village',
+    'City', 'Bus', 'Train', 'Office', 'Factory', 'Salon', 'Petrol Bunk', 'Aquarium', 'Amusement Park', 'Ice Cream Shop'
   ],
   Technology: [
-    'Bluetooth', 'Hologram', 'Firewall', 'Algorithm', 'Microchip', 'Drone', '3D Printer', 'Virtual Reality', 'Augmented Reality', 'Smart Watch',
-    'Wireless Charger', 'Power Bank', 'USB Drive', 'Hard Drive', 'Motherboard', 'Graphics Card', 'Wi-Fi Router', 'VPN', 'Cloud Storage', 'Podcast',
-    'Livestream', 'QR Code', 'Barcode', 'GPS', 'Satellite', 'Telescope', 'Microscope', 'Sonar', 'Radar', 'Laser',
-    'Fiber Optics', 'Solar Panel', 'Wind Turbine', 'Electric Vehicle', 'Autopilot', 'Chatbot', 'Deepfake', 'Encryption', 'Password', 'CAPTCHA',
-    'Cookie', 'Browser', 'Operating System', 'Spreadsheet', 'Touchscreen', 'Stylus', 'Webcam', 'Subwoofer', 'Noise-Canceling Headphones', 'Smartwatch'
+    'Mobile', 'Laptop', 'Computer', 'Keyboard', 'Mouse', 'Monitor', 'Printer', 'Speaker', 'Headphones', 'Earphones',
+    'Charger', 'Battery', 'Camera', 'Television', 'Remote', 'Tablet', 'Smartwatch', 'Microphone', 'Drone', 'Robot',
+    'Joystick', 'PlayStation', 'Xbox', 'Wi-Fi', 'Bluetooth', 'Internet', 'Google', 'YouTube', 'Instagram', 'WhatsApp',
+    'Facebook', 'Gmail', 'Chrome', 'Safari', 'USB', 'Pendrive', 'Hard Disk', 'Memory Card', 'Projector', 'Scanner',
+    'Router', 'Modem', 'Touchscreen', 'Calculator', 'Microchip', 'Server', 'Website', 'App', 'Password', 'AI'
   ],
   Celebrities: [
-    'Beyoncé', 'Taylor Swift', 'Keanu Reeves', 'Dwayne Johnson', 'Leonardo DiCaprio', 'Tom Cruise', 'Will Smith', 'Johnny Depp', 'Brad Pitt', 'Angelina Jolie',
-    'Rihanna', 'Lady Gaga', 'Adele', 'Ed Sheeran', 'Justin Bieber', 'Drake', 'Eminem', 'Snoop Dogg', 'Oprah Winfrey', 'Ellen DeGeneres',
-    'Gordon Ramsay', 'David Beckham', 'Cristiano Ronaldo', 'Lionel Messi', 'LeBron James', 'Serena Williams', 'Usain Bolt', 'Michael Jordan', 'Tiger Woods', 'Shah Rukh Khan',
-    'Priyanka Chopra', 'Jackie Chan', 'Arnold Schwarzenegger', 'Morgan Freeman', 'Samuel L. Jackson', 'Meryl Streep', 'Tom Hanks', 'Ryan Reynolds', 'Zendaya', 'Timothée Chalamet',
-    'Billie Eilish', 'Ariana Grande', 'Bruno Mars', 'Elton John', 'Madonna', 'Elvis Presley', 'Michael Jackson', 'Marilyn Monroe', 'Albert Einstein', 'Elon Musk'
+    'Cristiano Ronaldo', 'Lionel Messi', 'Neymar', 'Virat Kohli', 'MS Dhoni', 'Rohit Sharma', 'Hardik Pandya', 'Sachin Tendulkar', 'Jasprit Bumrah', 'Suryakumar Yadav',
+    'Taylor Swift', 'Justin Bieber', 'Selena Gomez', 'Ariana Grande', 'Billie Eilish', 'Ed Sheeran', 'Rihanna', 'Shakira', 'Drake', 'Eminem',
+    'Shah Rukh Khan', 'Salman Khan', 'Aamir Khan', 'Vijay', 'Ajith', 'Suriya', 'Dhanush', 'Rajinikanth', 'Kamal Haasan', 'Vikram',
+    'Allu Arjun', 'Prabhas', 'Mahesh Babu', 'Ram Charan', 'Jr NTR', 'Deepika Padukone', 'Alia Bhatt', 'Samantha', 'Nayanthara', 'Rashmika Mandanna',
+    'Katrina Kaif', 'Kareena Kapoor', 'Priyanka Chopra', 'Anushka Sharma', 'Kiara Advani', 'Tom Cruise', 'Leonardo DiCaprio', 'Dwayne Johnson', 'Robert Downey Jr.', 'Johnny Depp'
   ],
   Everyday: [
-    'Traffic Jam', 'Small Talk', 'Rush Hour', 'Alarm Clock', 'Snooze Button', 'Morning Coffee', 'Commute', 'Grocery Shopping', 'Laundry Day', 'Dishwashing',
-    'Vacuuming', 'Bedtime', 'Daydreaming', 'Procrastination', 'Brain Freeze', 'Deja Vu', 'Hiccups', 'Yawning', 'Sneezing', 'Goosebumps',
-    'Sunburn', 'Jet Lag', 'Homesickness', 'Nostalgia', 'Gossip', 'Inside Joke', 'Awkward Silence', 'Eye Contact', 'Handshake', 'High Five',
-    'Fist Bump', 'Parallel Parking', 'Jaywalking', 'Window Shopping', 'Impulse Buying', 'Spring Cleaning', 'Meal Prep', 'Leftovers', 'Takeout', 'Delivery',
-    'Tipping', 'Receipt', 'Warranty', 'Password Reset', 'Autocorrect', 'Spam Email', 'Voicemail', 'Hold Music', 'Elevator Pitch', 'Weekend'
+    'Brushing', 'Sleeping', 'Eating', 'Drinking', 'Walking', 'Running', 'Dancing', 'Singing', 'Cooking', 'Cleaning',
+    'Bathing', 'Studying', 'Writing', 'Reading', 'Shopping', 'Driving', 'Swimming', 'Talking', 'Laughing', 'Crying',
+    'Sneezing', 'Coughing', 'Exercising', 'Watching TV', 'Listening to Music', 'Taking Photos', 'Playing Games', 'Making Tea', 'Washing Clothes', 'Washing Dishes',
+    'Ironing', 'Gardening', 'Painting', 'Drawing', 'Typing', 'Texting', 'Calling', 'Travelling', 'Waiting', 'Jumping',
+    'Skipping', 'Stretching', 'Shaving', 'Applying Makeup', 'Combing Hair', 'Opening a Door', 'Locking a Door', 'Making a Bed', 'Feeding Pets', 'Watching Movies'
   ],
   Objects: [
-    'Stapler', 'Paperclip', 'Hourglass', 'Compass', 'Kaleidoscope', 'Binoculars', 'Magnifying Glass', 'Padlock', 'Keychain', 'Umbrella',
-    'Shoelace', 'Zipper', 'Safety Pin', 'Thimble', 'Sewing Needle', 'Measuring Tape', 'Spirit Level', 'Wrench', 'Screwdriver', 'Pliers',
-    'Duct Tape', 'Superglue', 'Sandpaper', 'Paintbrush', 'Easel', 'Bookmark', 'Highlighter', 'Eraser', 'Sharpener', 'Protractor',
-    'Abacus', 'Metronome', 'Tuning Fork', 'Harmonica', 'Tambourine', 'Snow Globe', 'Lava Lamp', 'Dreamcatcher', 'Wind Chime', 'Sundial',
-    'Weathervane', 'Scarecrow', 'Hammock', 'Beanbag', 'Coaster', 'Corkscrew', 'Nutcracker', 'Whisk', 'Colander', 'Rolling Pin'
+    'Chair', 'Table', 'Bed', 'Pillow', 'Blanket', 'Bottle', 'Glass', 'Plate', 'Spoon', 'Fork',
+    'Knife', 'Cup', 'Bucket', 'Mirror', 'Clock', 'Watch', 'Fan', 'Lamp', 'Bulb', 'Candle',
+    'Umbrella', 'Bag', 'Wallet', 'Shoes', 'Slippers', 'Socks', 'Shirt', 'Pants', 'Hat', 'Sunglasses',
+    'Comb', 'Toothbrush', 'Soap', 'Towel', 'Shampoo', 'Scissors', 'Pen', 'Pencil', 'Eraser', 'Notebook',
+    'Ruler', 'Stapler', 'Key', 'Lock', 'Door', 'Window', 'Pillow', 'Suitcase', 'Dustbin', 'Broom'
   ],
   Random: [
-    'Mirage', 'Labyrinth', 'Avalanche', 'Eclipse', 'Quicksand', 'Constellation', 'Time Capsule', 'Treasure Map', 'Message in a Bottle', 'Secret Passage',
-    'Trapdoor', 'Boomerang', 'Frisbee', 'Yo-Yo', "Rubik's Cube", 'Jigsaw Puzzle', 'Tarot Cards', 'Crystal Ball', 'Ouija Board', 'Fortune Cookie',
-    'Piñata', 'Confetti', 'Fireworks', 'Sparkler', 'Spotlight', 'Megaphone', 'Walkie-Talkie', 'Periscope', 'Submarines', 'Hot Air Balloon',
-    'Parachute', 'Jetpack', 'Hovercraft', 'Gondola', 'Rickshaw', 'Unicycle', 'Tandem Bike', 'Pogo Stick', 'Trampoline', 'Tightrope',
-    'Juggling Pins', 'Magic Wand', 'Top Hat', 'Cloak', 'Monocle', 'Pocket Watch', 'Typewriter', 'Cassette Tape', 'Vinyl Record', 'Jukebox'
+    'Rainbow', 'Moon', 'Sun', 'Star', 'Cloud', 'Rain', 'Thunder', 'Lightning', 'Snow', 'Fire',
+    'Ice', 'Wind', 'Shadow', 'Dream', 'Magic', 'Ghost', 'Vampire', 'Zombie', 'Alien', 'Dinosaur',
+    'Treasure', 'Diamond', 'Gold', 'Silver', 'Crown', 'Castle', 'Dragon', 'Mermaid', 'Pirate', 'Robot',
+    'Balloon', 'Bubble', 'Magnet', 'Mirror', 'Clock', 'Puzzle', 'Secret', 'Mystery', 'Adventure', 'Circus',
+    'Festival', 'Wedding', 'Birthday', 'Christmas', 'Halloween', 'Camping', 'Picnic', 'Treasure Hunt', 'Time Machine', 'Superpower'
   ]
 };
 
-const ALL_CATEGORIES = Object.keys(W);
-const rooms = {};
-const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const AVS = ['detective', 'astronaut', 'fox', 'panda', 'frog', 'cat', 'mystery'];
-const clean = s => String(s || '').replace(/[<>]/g, '').trim().slice(0, 200);
+const CATEGORIES = Object.keys(WORD_BANKS);
+const rooms = new Map();
 
-function shuffle(arr) {
-  const copy = [...arr];
+// --- Utilities ---
+
+function sanitizeText(value, maxLen = 200) {
+  return String(value || '').replace(/[<>]/g, '').trim().slice(0, maxLen);
+}
+
+function shuffle(list) {
+  const copy = [...list];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = crypto.randomInt(0, i + 1);
     [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -96,315 +115,375 @@ function shuffle(arr) {
   return copy;
 }
 
-function drawFromBag(r, key, pool) {
-  if (!r.bags) r.bags = {};
-  const cleanPool = [...new Set(pool)];
-  if (!cleanPool.length) return '';
-  if (!Array.isArray(r.bags[key]) || r.bags[key].length === 0) {
-    let nextDeck = shuffle(cleanPool);
-    if (nextDeck.length > 1 && nextDeck[nextDeck.length - 1] === r.lastWord) {
+function generateRoomCode() {
+  let code;
+  do {
+    code = Array.from({ length: 6 }, () => ROOM_CODE_CHARS[crypto.randomInt(0, ROOM_CODE_CHARS.length)]).join('');
+  } while (rooms.has(code));
+  return code;
+}
+
+function clampImposterCount(requestedCount, playerCount) {
+  const maxAllowed = Math.max(1, Math.floor((playerCount - 1) / 2));
+  return Math.max(1, Math.min(Number(requestedCount) || 1, maxAllowed));
+}
+
+// --- Word & Role Selection ---
+
+function drawFromBag(room, bagKey, pool) {
+  const uniquePool = [...new Set(pool)];
+  if (!uniquePool.length) return '';
+
+  if (!Array.isArray(room.bags[bagKey]) || room.bags[bagKey].length === 0) {
+    const nextDeck = shuffle(uniquePool);
+    if (nextDeck.length > 1 && nextDeck[nextDeck.length - 1] === room.lastWord) {
       const swapIdx = crypto.randomInt(0, nextDeck.length - 1);
       [nextDeck[nextDeck.length - 1], nextDeck[swapIdx]] = [
         nextDeck[swapIdx],
         nextDeck[nextDeck.length - 1]
       ];
     }
-    r.bags[key] = nextDeck;
+    room.bags[bagKey] = nextDeck;
   }
-  const picked = r.bags[key].pop();
-  r.lastWord = picked;
+
+  const picked = room.bags[bagKey].pop();
+  room.lastWord = picked;
   return picked;
 }
 
-function pickWord(r) {
-  const s = r.s || {};
-  const customList = (s.custom || '')
+function pickWord(room) {
+  const settings = room.s || {};
+  const customWords = (settings.custom || '')
     .split(',')
-    .map(x => x.trim())
+    .map(item => item.trim())
     .filter(Boolean);
-  if (customList.length) {
-    return drawFromBag(r, 'custom', customList);
+
+  if (customWords.length) {
+    return drawFromBag(room, 'custom', customWords);
   }
 
   let pool;
-  if (s.cat === 'Random' || !W[s.cat]) {
-    pool = ALL_CATEGORIES.flatMap(cat => W[cat]);
+  if (!settings.cat || settings.cat === 'Random' || !WORD_BANKS[settings.cat]) {
+    pool = CATEGORIES.flatMap(category => WORD_BANKS[category]);
   } else {
-    const base = W[s.cat];
-    if (s.diff === 'Easy') pool = base.slice(0, 20);
-    else if (s.diff === 'Medium') pool = base.slice(15, 35);
-    else if (s.diff === 'Hard') pool = base.slice(30, 50);
-    else pool = base;
+    pool = WORD_BANKS[settings.cat];
   }
 
-  return drawFromBag(r, `${s.cat || 'Random'}:${s.diff || 'All'}`, pool);
+  return drawFromBag(room, `${settings.cat || 'Random'}:${settings.diff || 'All'}`, pool);
 }
 
-function pickImposters(r, ids, count) {
-  if (!r.impCounts) r.impCounts = {};
-  ids.forEach(id => {
-    if (typeof r.impCounts[id] !== 'number') r.impCounts[id] = 0;
+function pickImposters(room, playerIds, count) {
+  playerIds.forEach(id => {
+    if (typeof room.impCounts[id] !== 'number') {
+      room.impCounts[id] = 0;
+    }
   });
 
-  // Group players by fewest times they've been imposter, shuffle each tier with Fisher-Yates
-  const byCount = new Map();
-  shuffle(ids).forEach(id => {
-    const c = r.impCounts[id] || 0;
-    if (!byCount.has(c)) byCount.set(c, []);
-    byCount.get(c).push(id);
+  const tiers = new Map();
+  shuffle(playerIds).forEach(id => {
+    const timesAsImposter = room.impCounts[id] || 0;
+    if (!tiers.has(timesAsImposter)) {
+      tiers.set(timesAsImposter, []);
+    }
+    tiers.get(timesAsImposter).push(id);
   });
 
-  const orderedPool = [...byCount.entries()]
+  const prioritizedIds = [...tiers.entries()]
     .sort((a, b) => a[0] - b[0])
     .flatMap(([, group]) => shuffle(group));
 
-  const chosen = orderedPool.slice(0, count);
-  chosen.forEach(id => {
-    r.impCounts[id] = (r.impCounts[id] || 0) + 1;
+  const selected = prioritizedIds.slice(0, count);
+  selected.forEach(id => {
+    room.impCounts[id] = (room.impCounts[id] || 0) + 1;
   });
-  return chosen;
+
+  return selected;
 }
 
-function getOrderedPlayers(r) {
-  return r.order
+// --- Room View & State Helpers ---
+
+function getOrderedPlayers(room) {
+  return room.order
     .map((id, idx) => {
-      const pl = r.players.get(id);
-      if (!pl) return null;
+      const player = room.players.get(id);
+      if (!player) return null;
       return {
         position: idx + 1,
-        id: pl.id,
-        name: pl.name,
-        avatar: pl.avatar,
-        online: pl.online,
-        isCurrent: idx === r.turn
+        id: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        online: player.online,
+        isCurrent: idx === room.turn
       };
     })
     .filter(Boolean);
 }
 
-function view(r, p) {
-  const imp = r.imps.includes(p.id);
-  const g = r.phase !== 'lobby';
-  const rv = ['guess', 'results'].includes(r.phase);
-  const orderedPlayers = getOrderedPlayers(r);
-  const currentTurnId = r.order[r.turn] || null;
-  const currentTurnPlayer = currentTurnId ? r.players.get(currentTurnId) : null;
-  const cluesPerPlayer = (r.s && r.s.cluesPerPlayer) || 1;
+function buildPlayerView(room, player) {
+  const isImposter = room.imps.includes(player.id);
+  const inActiveGame = room.phase !== PHASES.LOBBY;
+  const revealVoteDetails = [PHASES.GUESS, PHASES.RESULTS].includes(room.phase);
+  const currentTurnId = room.order[room.turn] || null;
+  const currentTurnPlayer = currentTurnId ? room.players.get(currentTurnId) : null;
 
   return {
-    code: r.code,
-    me: p.id,
-    host: r.host,
-    phase: r.phase,
-    settings: r.s,
-    cluesPerPlayer,
-    clueRound: r.clueRound || 1,
-    players: [...r.players.values()].map(q => ({
-      id: q.id,
-      name: q.name,
-      avatar: q.avatar,
-      ready: q.ready,
-      online: q.online,
-      score: q.score
+    code: room.code,
+    me: player.id,
+    host: room.host,
+    phase: room.phase,
+    settings: room.s,
+    cluesPerPlayer: room.s.cluesPerPlayer || 1,
+    clueRound: room.clueRound || 1,
+    players: [...room.players.values()].map(p => ({
+      id: p.id,
+      name: p.name,
+      avatar: p.avatar,
+      ready: p.ready,
+      online: p.online,
+      score: p.score
     })),
-    role: g ? (imp ? 'imposter' : 'normal') : null,
-    word: g && !imp ? r.word : null,
+    role: inActiveGame ? (isImposter ? 'imposter' : 'normal') : null,
+    word: inActiveGame && !isImposter ? room.word : null,
     turn: currentTurnId,
     turnName: currentTurnPlayer ? currentTurnPlayer.name : null,
-    turnIndex: r.turn,
-    order: r.order,
-    clueOrder: orderedPlayers,
-    clues: r.clues,
-    deadline: r.deadline,
-    commonChatDurationMs: (r.s.discSec || 60) * 1000,
-    voted: Object.keys(r.votes),
-    myVote: r.votes[p.id] || null,
-    cands: r.cands,
-    tally: rv ? r.tally : null,
-    out: rv ? r.out : null,
-    guessing: r.phase === 'guess' && imp && r.out === p.id,
-    result: r.phase === 'results' ? r.result : null,
-    chat: r.chat.slice(-100)
+    turnIndex: room.turn,
+    order: room.order,
+    clueOrder: getOrderedPlayers(room),
+    clues: room.clues,
+    deadline: room.deadline,
+    commonChatDurationMs: (room.s.discSec || 60) * 1000,
+    voted: Object.keys(room.votes),
+    myVote: room.votes[player.id] || null,
+    cands: room.cands,
+    tally: revealVoteDetails ? room.tally : null,
+    out: revealVoteDetails ? room.out : null,
+    guessing: room.phase === PHASES.GUESS && isImposter && room.out === player.id,
+    result: room.phase === PHASES.RESULTS ? room.result : null,
+    chat: room.chat.slice(-100)
   };
 }
 
-const push = r => r.players.forEach(p => p.sid && io.to(p.sid).emit('room_updated', view(r, p)));
-const timer = (r, ms, f) => {
-  clearTimeout(r.t);
-  r.deadline = Date.now() + ms;
-  r.t = setTimeout(f, ms);
-};
+function broadcastRoom(room) {
+  room.players.forEach(player => {
+    if (player.sid) {
+      io.to(player.sid).emit('room_updated', buildPlayerView(room, player));
+    }
+  });
+}
 
-function advanceToNextOnlineTurn(r) {
-  r.turn++;
-  while (r.turn < r.order.length) {
-    const nextId = r.order[r.turn];
-    const nextPlayer = r.players.get(nextId);
+function setPhaseTimer(room, durationMs, onExpire) {
+  clearTimeout(room.t);
+  room.deadline = Date.now() + durationMs;
+  room.t = setTimeout(onExpire, durationMs);
+}
+
+function destroyRoom(room) {
+  clearTimeout(room.t);
+  rooms.delete(room.code);
+}
+
+function getSocketContext(socket) {
+  const { code, id } = socket.data || {};
+  const room = rooms.get(code);
+  if (!room || !room.players.has(id)) return [];
+  return [room, room.players.get(id)];
+}
+
+// --- Game Phase Transitions ---
+
+function advanceToNextOnlineTurn(room) {
+  room.turn++;
+  while (room.turn < room.order.length) {
+    const nextId = room.order[room.turn];
+    const nextPlayer = room.players.get(nextId);
     if (nextPlayer && nextPlayer.online) break;
-    r.turn++;
+    room.turn++;
   }
 }
 
-function startGame(r) {
-  if (r.phase === 'clues') return;
-  const ids = [...r.players.keys()];
-  r.word = pickWord(r);
-  const n = Math.max(1, Math.min(r.s.imps, Math.floor((ids.length - 1) / 2)));
-  r.imps = pickImposters(r, ids, n);
-  r.order = shuffle(ids);
-  r.clueRound = 1;
-  r.turn = -1;
-  advanceToNextOnlineTurn(r);
-  r.clues = [];
-  r.votes = {};
-  r.tally = null;
-  r.out = null;
-  r.result = null;
-  r.revoted = false;
-  r.phase = 'clues';
+function startGame(room) {
+  if (room.phase === PHASES.CLUES) return;
 
-  const firstMs = r.turn === 0 ? 45000 : 30000;
-  timer(r, firstMs, () => next(r));
-  push(r);
+  const playerIds = [...room.players.keys()];
+  const imposterCount = clampImposterCount(room.s.imps, playerIds.length);
+
+  room.word = pickWord(room);
+  room.imps = pickImposters(room, playerIds, imposterCount);
+  room.order = shuffle(playerIds);
+  room.clueRound = 1;
+  room.turn = -1;
+  advanceToNextOnlineTurn(room);
+
+  room.clues = [];
+  room.votes = {};
+  room.tally = null;
+  room.out = null;
+  room.result = null;
+  room.revoted = false;
+  room.phase = PHASES.CLUES;
+
+  const firstTurnMs = room.turn === 0 ? 45000 : 30000;
+  setPhaseTimer(room, firstTurnMs, () => advanceClueOrDiscussion(room));
+  broadcastRoom(room);
 }
 
-function next(r) {
-  advanceToNextOnlineTurn(r);
-  if (r.turn >= r.order.length) {
-    const targetRounds = (r.s && r.s.cluesPerPlayer) || 1;
-    const currentRound = r.clueRound || 1;
+function advanceClueOrDiscussion(room) {
+  advanceToNextOnlineTurn(room);
+
+  if (room.turn >= room.order.length) {
+    const targetRounds = room.s.cluesPerPlayer || 1;
+    const currentRound = room.clueRound || 1;
+
     if (currentRound < targetRounds) {
-      r.clueRound = currentRound + 1;
-      r.turn = -1;
-      advanceToNextOnlineTurn(r);
-      if (r.turn < r.order.length) {
-        timer(r, 30000, () => next(r));
-        push(r);
+      room.clueRound = currentRound + 1;
+      room.turn = -1;
+      advanceToNextOnlineTurn(room);
+
+      if (room.turn < room.order.length) {
+        setPhaseTimer(room, 30000, () => advanceClueOrDiscussion(room));
+        broadcastRoom(room);
         return;
       }
     }
-    r.phase = 'discussion';
-    const commonChatMs = (r.s.discSec || 60) * 1000;
-    timer(r, commonChatMs, () => vote(r));
+
+    room.phase = PHASES.DISCUSSION;
+    setPhaseTimer(room, (room.s.discSec || 60) * 1000, () => startVoting(room));
   } else {
-    timer(r, 30000, () => next(r));
+    setPhaseTimer(room, 30000, () => advanceClueOrDiscussion(room));
   }
-  push(r);
+
+  broadcastRoom(room);
 }
 
-function vote(r, c) {
-  clearTimeout(r.t);
-  r.phase = 'voting';
-  r.votes = {};
-  r.cands = c || [...r.players.keys()];
-  timer(r, 45000, () => tally(r));
-  push(r);
+function startVoting(room, candidates) {
+  clearTimeout(room.t);
+  room.phase = PHASES.VOTING;
+  room.votes = {};
+  room.cands = candidates || [...room.players.keys()];
+  setPhaseTimer(room, 45000, () => tallyVotes(room));
+  broadcastRoom(room);
 }
 
-function checkAllOnlineVoted(r) {
-  if (r.phase !== 'voting') return;
-  const onlineIds = [...r.players.values()]
-    .filter(q => q.online && r.cands.includes(q.id))
-    .map(q => q.id);
-  const votersNeeded = onlineIds.length > 0
-    ? onlineIds
-    : [...r.players.values()].filter(q => q.online).map(q => q.id);
+function checkAllOnlineVoted(room) {
+  if (room.phase !== PHASES.VOTING) return;
 
-  if (votersNeeded.length > 0 && votersNeeded.every(id => Boolean(r.votes[id]))) {
-    tally(r);
+  const onlineEligible = [...room.players.values()]
+    .filter(p => p.online && room.cands.includes(p.id))
+    .map(p => p.id);
+
+  const requiredVoters = onlineEligible.length > 0
+    ? onlineEligible
+    : [...room.players.values()].filter(p => p.online).map(p => p.id);
+
+  if (requiredVoters.length > 0 && requiredVoters.every(id => Boolean(room.votes[id]))) {
+    tallyVotes(room);
   }
 }
 
-function tally(r) {
-  if (r.phase !== 'voting') return;
-  clearTimeout(r.t);
-  r.deadline = null;
-  const t = {};
-  Object.values(r.votes).forEach(v => {
-    if (r.cands.includes(v)) t[v] = (t[v] || 0) + 1;
+function tallyVotes(room) {
+  if (room.phase !== PHASES.VOTING) return;
+
+  clearTimeout(room.t);
+  room.deadline = null;
+
+  const voteCounts = {};
+  Object.values(room.votes).forEach(targetId => {
+    if (room.cands.includes(targetId)) {
+      voteCounts[targetId] = (voteCounts[targetId] || 0) + 1;
+    }
   });
-  const m = Math.max(0, ...Object.values(t));
-  const top = Object.keys(t).filter(k => t[k] === m);
-  if (top.length > 1 && !r.revoted && m > 0) {
-    r.revoted = true;
-    return vote(r, top);
+
+  const highestVotes = Math.max(0, ...Object.values(voteCounts));
+  const topCandidates = Object.keys(voteCounts).filter(id => voteCounts[id] === highestVotes);
+
+  if (topCandidates.length > 1 && !room.revoted && highestVotes > 0) {
+    room.revoted = true;
+    return startVoting(room, topCandidates);
   }
-  r.tally = t;
-  const pool = top.length ? top : r.cands;
-  r.out = pool[crypto.randomInt(0, pool.length)];
-  if (r.imps.includes(r.out)) {
-    r.phase = 'guess';
-    timer(r, 30000, () => finish(r, false));
+
+  room.tally = voteCounts;
+  const pool = topCandidates.length ? topCandidates : room.cands;
+  room.out = pool[crypto.randomInt(0, pool.length)];
+
+  if (room.imps.includes(room.out)) {
+    room.phase = PHASES.GUESS;
+    setPhaseTimer(room, 30000, () => finishRound(room, false));
   } else {
-    finish(r, true);
+    finishRound(room, true);
   }
-  push(r);
+
+  broadcastRoom(room);
 }
 
-function finish(r, impWin, guess) {
-  clearTimeout(r.t);
-  r.deadline = null;
-  r.phase = 'results';
-  r.result = { word: r.word, imps: r.imps, impWin, guess: guess || null };
-  r.players.forEach((p, id) => {
-    if (r.imps.includes(id) === impWin) p.score++;
+function finishRound(room, imposterWon, guess = null) {
+  clearTimeout(room.t);
+  room.deadline = null;
+  room.phase = PHASES.RESULTS;
+  room.result = {
+    word: room.word,
+    imps: room.imps,
+    impWin: imposterWon,
+    guess
+  };
+
+  room.players.forEach((player, id) => {
+    if (room.imps.includes(id) === imposterWon) {
+      player.score++;
+    }
   });
-  push(r);
+
+  broadcastRoom(room);
 }
 
-const ctx = s => {
-  const { code, id } = s.data || {};
-  const r = rooms[code];
-  return r && r.players.has(id) ? [r, r.players.get(id)] : [];
-};
+// --- Socket Event Handlers ---
 
-io.on('connection', s => {
-  let last = [];
-  const ok = f => (d, a) => {
+io.on('connection', socket => {
+  let recentMessageTimes = [];
+
+  const safeHandler = handler => (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
     try {
-      f(d || {}, typeof a === 'function' ? a : () => {});
-    } catch (e) {
-      console.error(e);
+      handler(payload || {}, reply);
+    } catch (err) {
+      console.error('Socket handler error:', err);
+      reply({ err: 'Something went wrong' });
     }
   };
-  const bind = (r, p) => {
-    p.sid = s.id;
-    p.online = true;
-    s.data = { code: r.code, id: p.id };
-    s.join(r.code);
-    r.seen = Date.now();
+
+  const bindSocketToPlayer = (room, player) => {
+    player.sid = socket.id;
+    player.online = true;
+    socket.data = { code: room.code, id: player.id };
+    socket.join(room.code);
+    room.seen = Date.now();
   };
 
-  s.on('create_room', ok((d, a) => {
-    let c;
-    do {
-      c = Array.from({ length: 6 }, () => CH[crypto.randomInt(0, CH.length)]).join('');
-    } while (rooms[c]);
-    const name = clean(d.name).slice(0, 16);
-    if (!name) return a({ err: 'Enter a username' });
-    const id = crypto.randomUUID();
-    const discSec = Math.min(300, Math.max(15, Number(d.discSec) || 60));
-    const cluesPerPlayer = Math.min(5, Math.max(1, Number(d.cluesPerPlayer) || 3));
-    const cat = ALL_CATEGORIES.includes(d.cat) ? d.cat : 'Random';
-    const diff = ['Easy', 'Medium', 'Hard'].includes(d.diff) ? d.diff : 'Easy';
+  socket.on('create_room', safeHandler((data, reply) => {
+    const name = sanitizeText(data.name, 16);
+    if (!name) return reply({ err: 'Enter a username' });
 
-    const r = (rooms[c] = {
-      code: c,
-      host: id,
-      s: {
-        max: Math.min(12, Math.max(3, +d.max || 8)),
-        imps: Math.max(1, +d.imps || 1),
-        cat,
-        diff,
-        custom: clean(d.custom),
-        discSec,
-        cluesPerPlayer
-      },
+    const code = generateRoomCode();
+    const hostId = crypto.randomUUID();
+    const maxPlayers = Math.min(12, Math.max(3, Number(data.max) || 8));
+    const settings = {
+      max: maxPlayers,
+      imps: clampImposterCount(data.imps, maxPlayers),
+      cat: CATEGORIES.includes(data.cat) ? data.cat : 'Random',
+      diff: DIFFICULTIES.includes(data.diff) ? data.diff : 'Easy',
+      custom: sanitizeText(data.custom),
+      discSec: Math.min(300, Math.max(15, Number(data.discSec) || 60)),
+      cluesPerPlayer: Math.min(5, Math.max(1, Number(data.cluesPerPlayer) || 3))
+    };
+
+    const room = {
+      code,
+      host: hostId,
+      s: settings,
       players: new Map(),
-      phase: 'lobby',
+      phase: PHASES.LOBBY,
       order: [],
       imps: [],
-      impCounts: { [id]: 0 },
+      impCounts: { [hostId]: 0 },
       bags: {},
       lastWord: null,
       clues: [],
@@ -413,195 +492,271 @@ io.on('connection', s => {
       cands: [],
       revoted: false,
       chat: [],
-      turn: 0
-    });
-    const p = { id, name, avatar: AVS.includes(d.avatar) ? d.avatar : 'mystery', ready: true, online: true, score: 0 };
-    r.players.set(id, p);
-    bind(r, p);
-    a({ code: c, token: id });
-    push(r);
+      turn: 0,
+      deadline: null,
+      seen: Date.now(),
+      t: null
+    };
+
+    const hostPlayer = {
+      id: hostId,
+      name,
+      avatar: AVATARS.includes(data.avatar) ? data.avatar : 'mystery',
+      ready: true,
+      online: true,
+      score: 0,
+      sid: null
+    };
+
+    room.players.set(hostId, hostPlayer);
+    rooms.set(code, room);
+    bindSocketToPlayer(room, hostPlayer);
+
+    reply({ code, token: hostId });
+    broadcastRoom(room);
   }));
 
-  s.on('join_room', ok((d, a) => {
-    const r = rooms[String(d.code || '').toUpperCase()];
-    if (!r) return a({ err: 'Room not found. Check the code or link.' });
-    const ex = d.token && r.players.get(d.token);
-    if (ex) {
-      bind(r, ex);
-      io.to(r.code).emit('player_reconnected', ex.name);
-      push(r);
-      return a({ code: r.code, token: ex.id });
+  socket.on('join_room', safeHandler((data, reply) => {
+    const code = String(data.code || '').toUpperCase();
+    const room = rooms.get(code);
+    if (!room) return reply({ err: 'Room not found. Check the code or link.' });
+
+    const existingPlayer = data.token && room.players.get(data.token);
+    if (existingPlayer) {
+      bindSocketToPlayer(room, existingPlayer);
+      io.to(room.code).emit('player_reconnected', existingPlayer.name);
+      broadcastRoom(room);
+      return reply({ code: room.code, token: existingPlayer.id });
     }
-    if (d.token) return a({ err: 'Session expired', stale: 1 });
-    const name = clean(d.name).slice(0, 16);
-    if (!name) return a({ err: 'Enter a username' });
-    if (r.phase !== 'lobby') return a({ err: 'Game already started' });
-    if (r.players.size >= r.s.max) return a({ err: 'Room is full' });
-    if ([...r.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) {
-      return a({ err: 'Username already taken' });
+
+    if (data.token) {
+      return reply({ err: 'Session expired', stale: 1 });
     }
-    const id = crypto.randomUUID();
-    r.impCounts[id] = 0;
-    const p = { id, name, avatar: AVS.includes(d.avatar) ? d.avatar : 'cat', ready: false, online: true, score: 0 };
-    r.players.set(id, p);
-    bind(r, p);
-    a({ code: r.code, token: p.id });
-    push(r);
+
+    const name = sanitizeText(data.name, 16);
+    if (!name) return reply({ err: 'Enter a username' });
+    if (room.phase !== PHASES.LOBBY) return reply({ err: 'Game already started' });
+    if (room.players.size >= room.s.max) return reply({ err: 'Room is full' });
+
+    const nameTaken = [...room.players.values()].some(
+      p => p.name.toLowerCase() === name.toLowerCase()
+    );
+    if (nameTaken) return reply({ err: 'Username already taken' });
+
+    const playerId = crypto.randomUUID();
+    room.impCounts[playerId] = 0;
+
+    const newPlayer = {
+      id: playerId,
+      name,
+      avatar: AVATARS.includes(data.avatar) ? data.avatar : 'cat',
+      ready: false,
+      online: true,
+      score: 0,
+      sid: null
+    };
+
+    room.players.set(playerId, newPlayer);
+    bindSocketToPlayer(room, newPlayer);
+
+    reply({ code: room.code, token: playerId });
+    broadcastRoom(room);
   }));
 
-  s.on('player_ready', ok(() => {
-    const [r, p] = ctx(s);
-    if (r && r.phase === 'lobby') {
-      p.ready = !p.ready;
-      push(r);
-    }
+  socket.on('player_ready', safeHandler(() => {
+    const [room, player] = getSocketContext(socket);
+    if (!room || room.phase !== PHASES.LOBBY) return;
+    player.ready = !player.ready;
+    broadcastRoom(room);
   }));
 
-  s.on('kick_player', ok(d => {
-    const [r, p] = ctx(s);
-    if (!r || r.host !== p.id || r.phase !== 'lobby' || d.id === p.id) return;
-    const k = r.players.get(d.id);
-    if (k) {
-      if (k.sid) io.to(k.sid).emit('kicked');
-      r.players.delete(d.id);
-      if (r.impCounts) delete r.impCounts[d.id];
-      push(r);
+  socket.on('kick_player', safeHandler(data => {
+    const [room, player] = getSocketContext(socket);
+    if (!room || room.host !== player.id || room.phase !== PHASES.LOBBY || data.id === player.id) {
+      return;
     }
+
+    const target = room.players.get(data.id);
+    if (!target) return;
+
+    if (target.sid) io.to(target.sid).emit('kicked');
+    room.players.delete(data.id);
+    delete room.impCounts[data.id];
+    broadcastRoom(room);
   }));
 
-  s.on('leave_room', ok(() => {
-    const [r, p] = ctx(s);
-    if (!r) return;
-    s.leave(r.code);
-    r.players.delete(p.id);
-    if (r.impCounts) delete r.impCounts[p.id];
-    if (r.host === p.id) r.host = [...r.players.keys()][0];
-    if (!r.players.size) {
-      clearTimeout(r.t);
-      delete rooms[r.code];
+  socket.on('leave_room', safeHandler(() => {
+    const [room, player] = getSocketContext(socket);
+    if (!room) return;
+
+    socket.leave(room.code);
+    room.players.delete(player.id);
+    delete room.impCounts[player.id];
+
+    if (room.host === player.id) {
+      room.host = [...room.players.keys()][0] || null;
+    }
+
+    if (!room.players.size) {
+      destroyRoom(room);
     } else {
-      if (r.phase === 'voting') checkAllOnlineVoted(r);
-      push(r);
+      if (room.phase === PHASES.VOTING) checkAllOnlineVoted(room);
+      broadcastRoom(room);
     }
-    s.data = {};
+
+    socket.data = {};
   }));
 
-  s.on('start_game', ok((d, a) => {
-    const [r, p] = ctx(s);
-    if (!r || r.host !== p.id || r.phase !== 'lobby') return;
-    const ps = [...r.players.values()];
-    if (ps.length < 3) return a({ err: 'Need at least 3 players' });
-    if (ps.some(q => !q.ready)) return a({ err: 'Everyone must be ready' });
-    startGame(r);
+  socket.on('start_game', safeHandler((data, reply) => {
+    const [room, player] = getSocketContext(socket);
+    if (!room || room.host !== player.id || room.phase !== PHASES.LOBBY) return;
+
+    const allPlayers = [...room.players.values()];
+    if (allPlayers.length < 3) return reply({ err: 'Need at least 3 players' });
+    if (allPlayers.some(p => !p.ready)) return reply({ err: 'Everyone must be ready' });
+
+    startGame(room);
   }));
 
-  s.on('send_chat_message', ok((d, a) => {
-    const [r, p] = ctx(s);
-    const t = clean(d.text);
-    const n = Date.now();
-    last = last.filter(x => n - x < 5000);
-    if (!r || !t) return a({ err: 'Message cannot be empty' });
-    if (last.length >= 6) return a({ err: 'Slow down—too many messages' });
-    const allowedPhases = ['lobby', 'clues', 'discussion', 'voting', 'results'];
-    if (!allowedPhases.includes(r.phase)) return a({ err: 'Chat unavailable right now' });
-    last.push(n);
-    r.chat.push({
-      ch: r.phase === 'lobby' ? 'lobby' : 'game',
-      id: p.id,
-      name: p.name,
-      avatar: p.avatar,
-      phase: r.phase,
-      t: n,
-      text: t
+  socket.on('send_chat_message', safeHandler((data, reply) => {
+    const [room, player] = getSocketContext(socket);
+    const text = sanitizeText(data.text);
+    const now = Date.now();
+
+    recentMessageTimes = recentMessageTimes.filter(ts => now - ts < 5000);
+    if (!room || !text) return reply({ err: 'Message cannot be empty' });
+    if (recentMessageTimes.length >= 6) return reply({ err: 'Slow down—too many messages' });
+    if (!CHAT_PHASES.includes(room.phase)) return reply({ err: 'Chat unavailable right now' });
+
+    recentMessageTimes.push(now);
+    room.chat.push({
+      ch: room.phase === PHASES.LOBBY ? 'lobby' : 'game',
+      id: player.id,
+      name: player.name,
+      avatar: player.avatar,
+      phase: room.phase,
+      t: now,
+      text
     });
-    push(r);
-    a({ ok: true });
+
+    broadcastRoom(room);
+    reply({ ok: true });
   }));
 
-  s.on('typing', ok(() => {
-    const [r, p] = ctx(s);
-    if (r) s.to(r.code).emit('typing', p.name);
+  socket.on('typing', safeHandler(() => {
+    const [room, player] = getSocketContext(socket);
+    if (room) socket.to(room.code).emit('typing', player.name);
   }));
 
-  s.on('submit_clue', ok((d, a) => {
-    const [r, p] = ctx(s);
-    if (!r || r.phase !== 'clues' || r.order[r.turn] !== p.id) return a({ err: 'Not your clue turn' });
-    const t = clean(d.text).slice(0, 60);
-    if (!t) return a({ err: 'Enter a clue' });
-    if (!r.imps.includes(p.id) && r.word && t.toLowerCase().includes(r.word.toLowerCase())) {
-      return a({ err: "Don't reveal the secret word!" });
+  socket.on('submit_clue', safeHandler((data, reply) => {
+    const [room, player] = getSocketContext(socket);
+    if (!room || room.phase !== PHASES.CLUES || room.order[room.turn] !== player.id) {
+      return reply({ err: 'Not your clue turn' });
     }
-    r.clues.push({ id: p.id, name: p.name, avatar: p.avatar, text: t, round: r.clueRound || 1 });
-    clearTimeout(r.t);
-    next(r);
-    a({ ok: true });
+
+    const clueText = sanitizeText(data.text, 60);
+    if (!clueText) return reply({ err: 'Enter a clue' });
+
+    const isImposter = room.imps.includes(player.id);
+    if (!isImposter && room.word && clueText.toLowerCase().includes(room.word.toLowerCase())) {
+      return reply({ err: "Don't reveal the secret word!" });
+    }
+
+    room.clues.push({
+      id: player.id,
+      name: player.name,
+      avatar: player.avatar,
+      text: clueText,
+      round: room.clueRound || 1
+    });
+
+    clearTimeout(room.t);
+    advanceClueOrDiscussion(room);
+    reply({ ok: true });
   }));
 
-  s.on('submit_vote', ok((d, a) => {
-    const [r, p] = ctx(s);
-    if (!r || r.phase !== 'voting' || r.votes[p.id] || d.id === p.id || !r.cands.includes(d.id) || !r.players.has(d.id)) {
-      return a({ err: 'Invalid vote' });
+  socket.on('submit_vote', safeHandler((data, reply) => {
+    const [room, player] = getSocketContext(socket);
+    if (
+      !room ||
+      room.phase !== PHASES.VOTING ||
+      room.votes[player.id] ||
+      data.id === player.id ||
+      !room.cands.includes(data.id) ||
+      !room.players.has(data.id)
+    ) {
+      return reply({ err: 'Invalid vote' });
     }
-    r.votes[p.id] = d.id;
-    const onlineVoters = [...r.players.values()].filter(q => q.online && q.id !== d.id || (q.online && r.votes[q.id]));
-    void onlineVoters;
-    const allOnline = [...r.players.values()].filter(q => q.online);
-    if (allOnline.every(q => Boolean(r.votes[q.id]))) {
-      tally(r);
+
+    room.votes[player.id] = data.id;
+
+    const allOnline = [...room.players.values()].filter(p => p.online);
+    if (allOnline.every(p => Boolean(room.votes[p.id]))) {
+      tallyVotes(room);
     } else {
-      push(r);
+      broadcastRoom(room);
     }
-    a({ ok: true });
+
+    reply({ ok: true });
   }));
 
-  s.on('guess_word', ok(d => {
-    const [r, p] = ctx(s);
-    if (!r || r.phase !== 'guess' || r.out !== p.id) return;
-    const g = clean(d.text);
-    finish(r, g.toLowerCase() === r.word.toLowerCase(), g);
+  socket.on('guess_word', safeHandler(data => {
+    const [room, player] = getSocketContext(socket);
+    if (!room || room.phase !== PHASES.GUESS || room.out !== player.id) return;
+
+    const guess = sanitizeText(data.text);
+    const matchedWord = guess.toLowerCase() === String(room.word || '').toLowerCase();
+    finishRound(room, matchedWord, guess);
   }));
 
-  s.on('restart_game', ok(() => {
-    const [r, p] = ctx(s);
-    if (!r || r.host !== p.id || r.phase !== 'results') return;
-    r.phase = 'lobby';
-    r.players.forEach(q => (q.ready = q.id === r.host));
-    r.result = null;
-    r.tally = null;
-    r.votes = {};
-    r.imps = [];
-    r.chat = [];
-    push(r);
+  socket.on('restart_game', safeHandler(() => {
+    const [room, player] = getSocketContext(socket);
+    if (!room || room.host !== player.id || room.phase !== PHASES.RESULTS) return;
+
+    room.phase = PHASES.LOBBY;
+    room.players.forEach(p => {
+      p.ready = p.id === room.host;
+    });
+    room.result = null;
+    room.tally = null;
+    room.votes = {};
+    room.imps = [];
+    room.chat = [];
+    broadcastRoom(room);
   }));
 
-  s.on('disconnect', () => {
-    const [r, p] = ctx(s);
-    if (r) {
-      p.online = false;
-      p.sid = null;
-      r.seen = Date.now();
-      io.to(r.code).emit('player_disconnected', p.name);
-      if (r.phase === 'clues' && r.order[r.turn] === p.id) {
-        clearTimeout(r.t);
-        next(r);
-      } else if (r.phase === 'voting') {
-        checkAllOnlineVoted(r);
-        push(r);
-      } else {
-        push(r);
-      }
+  socket.on('disconnect', () => {
+    const [room, player] = getSocketContext(socket);
+    if (!room) return;
+
+    player.online = false;
+    player.sid = null;
+    room.seen = Date.now();
+    io.to(room.code).emit('player_disconnected', player.name);
+
+    if (room.phase === PHASES.CLUES && room.order[room.turn] === player.id) {
+      clearTimeout(room.t);
+      advanceClueOrDiscussion(room);
+    } else if (room.phase === PHASES.VOTING) {
+      checkAllOnlineVoted(room);
+      broadcastRoom(room);
+    } else {
+      broadcastRoom(room);
     }
   });
 });
 
+// Clean up abandoned offline rooms every 60 seconds
 setInterval(() => {
-  for (const c in rooms) {
-    const r = rooms[c];
-    if ([...r.players.values()].every(p => !p.online) && Date.now() - r.seen > 6e5) {
-      clearTimeout(r.t);
-      delete rooms[c];
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    const allOffline = [...room.players.values()].every(p => !p.online);
+    if (allOffline && now - room.seen > 600000) {
+      destroyRoom(room);
     }
   }
-}, 6e4);
+}, 60000);
 
-srv.listen(process.env.PORT || 3000, () => console.log('Imposter on :' + (process.env.PORT || 3000)));
+srv.listen(PORT, () => {
+  console.log(`Imposter on :${PORT}`);
+});
